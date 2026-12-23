@@ -4,13 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Ultimate Spread — Daily Planner</title>
-<link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#4A5D4E">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Planner">
-<link rel="apple-touch-icon" href="icon-192.png">
-
 <style>
   :root {
     --desk: #E8E2D8;
@@ -691,6 +684,29 @@
   }
   .habit-del-inline:hover { color: var(--danger); }
 
+  .habits-under-schedule {
+    padding: 8px 6px 14px;
+  }
+  .habits-under-schedule .habit-row {
+    grid-template-columns: minmax(0, 1fr) repeat(7, 24px);
+    gap: 5px;
+    padding: 5px 2px;
+    font-size: 12px;
+  }
+  .habits-under-schedule .habit-cell {
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    font-size: 11px;
+  }
+  .habits-under-schedule .habit-name {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.25;
+    padding-right: 6px;
+  }
+
   /* Lined Notes */
   .lined-notes {
     width: 100%; min-height: 92px; resize: vertical; border: 1px solid var(--hairline);
@@ -799,6 +815,7 @@
       <button class="btn" id="view3DayBtn">3-Day</button>
       <button class="btn" id="viewWeekBtn">1-Wk</button>
     </div>
+    <button class="btn" id="notifyBtn" title="Event & task reminders">Alerts: Off</button>
     <button class="btn" id="todayBtn">Today</button>
     <button class="btn btn-primary" id="addBlockBtn">+ Block</button>
   </div>
@@ -813,6 +830,21 @@
         <span class="muted-note">06:00–24:00</span>
       </div>
       <div class="schedule-scroll" id="scheduleScroll"></div>
+      <div class="habits-under-schedule">
+        <div class="box">
+          <div class="box-head">
+            <span>Habits</span>
+            <span class="muted-note">M–S</span>
+          </div>
+          <div class="box-body">
+            <div class="habit-form">
+              <input type="text" id="habitInput" placeholder="Add habit...">
+              <button class="btn" id="addHabitBtn">+</button>
+            </div>
+            <div class="habit-grid" id="habitGrid"></div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section class="diary-page page-right">
@@ -837,20 +869,6 @@
               </div>
             </div>
             <div class="task-items" id="taskItems"></div>
-          </div>
-        </div>
-
-        <div class="box">
-          <div class="box-head">
-            <span>Habits</span>
-            <span class="muted-note">M–S</span>
-          </div>
-          <div class="box-body">
-            <div class="habit-form">
-              <input type="text" id="habitInput" placeholder="Add habit...">
-              <button class="btn" id="addHabitBtn">+</button>
-            </div>
-            <div class="habit-grid" id="habitGrid"></div>
           </div>
         </div>
 
@@ -994,22 +1012,13 @@
   function defaultData() {
     const todayStr = toISODate(new Date());
     return {
-      blocks: [
-        { id: uid(), title: "Morning Routine", start: "06:00", end: "07:00", color: "#7E9E8B", repeatUnit: "weeks", repeatInterval: 1, anchorDate: todayStr, days: [0,1,2,3,4,5,6] },
-        { id: uid(), title: "Prep & Travel", start: "07:00", end: "08:00", color: "#D4A373", repeatUnit: "weeks", repeatInterval: 1, anchorDate: todayStr, days: [0,1,2,3,4] },
-        { id: uid(), title: "Work", start: "08:00", end: "16:00", color: "#8DA9C4", repeatUnit: "weeks", repeatInterval: 1, anchorDate: todayStr, days: [0,1,2,3,4] }
-      ],
-      habits: [
-        { id: uid(), name: "Hydrate" },
-        { id: uid(), name: "Read 15m" }
-      ],
+      blocks: [],
+      habits: [],
       habitLogs: {},
       days: {
         [todayStr]: {
           priorities: ["", "", ""],
-          tasks: [
-            { id: uid(), title: "Pick up woodcarving chisels", done: false, time: "17:00" }
-          ],
+          tasks: [],
           notes: ""
         }
       }
@@ -1055,6 +1064,7 @@
   let modalColor = COLORS[0];
   let modalDays = new Set([0,1,2,3,4,5,6]);
   let modalContextDate = new Date();
+  let suppressNextClickUntil = 0;
 
   function saveData() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) {}
@@ -1143,13 +1153,7 @@
     viewWeekBtn.classList.toggle("btn-active", mode === "week");
     daySpread.classList.toggle("hidden", mode !== "day");
     multiDayShell.classList.toggle("hidden", mode === "day");
-    if ("serviceWorker" in navigator) {
-    window.addEventListener("load", () => {
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
-    });
-  }
-
-  render();
+    render();
   }
 
   viewDayBtn.addEventListener("click", () => setViewMode("day"));
@@ -1485,16 +1489,27 @@
       }
       if (cancelled) return;
 
+      try {
+        if (e && el.hasPointerCapture && el.hasPointerCapture(e.pointerId)) {
+          el.releasePointerCapture(e.pointerId);
+        }
+      } catch (_) {}
+
       if (!st.moved) {
-        if (!st.holdReady && typeof config.onClick === "function") config.onClick();
+        if (!st.holdReady && typeof config.onClick === "function") {
+          setTimeout(() => config.onClick(), 0);
+        }
         return;
       }
 
-      const dx = e ? e.clientX - st.startX : 0;
-      const dy = e ? e.clientY - st.startY : 0;
+      suppressNextClickUntil = Date.now() + 350;
+
+      const dropX = e ? e.clientX : st.lastX;
+      const dropY = e ? e.clientY : st.lastY;
+      const dy = dropY - st.startY;
       const deltaMins = Math.round((dy / config.pxPerMin) / SLOT_MIN) * SLOT_MIN;
       let newStart = snapMinutes(st.startMin + deltaMins);
-      const target = e ? findTargetColumn(e.clientX) : null;
+      const target = findTargetColumn(dropX);
       const targetDateStr = target ? toISODate(target.dateObj) : toISODate(config.dateObj);
       const origDateStr = toISODate(config.dateObj);
 
@@ -1518,12 +1533,12 @@
             }
           }
           saveData();
-          render();
+          requestAnimationFrame(() => render());
         }
       } else if (config.type === "task") {
         newStart = Math.max(START_MIN, Math.min(END_MIN - SLOT_MIN, newStart));
         moveTaskToDateAndTime(origDateStr, config.task.id, targetDateStr, minutesToHHMM(newStart));
-        render();
+        requestAnimationFrame(() => render());
       }
     }
 
@@ -2033,6 +2048,7 @@
   }
 
   function openBlockModal(existing, defaultMinutes, contextDate) {
+    if (Date.now() < suppressNextClickUntil) return;
     modalContextDate = contextDate || currentDate;
     if (existing) {
       editingBlockId = existing.id;
@@ -2204,7 +2220,168 @@
   })();
 
     render();
+  /* Event & Task Start-Time OS Notifications (once per item) */
+  const NOTIF_KEY = "ultimate_spread_notif_enabled_v1";
+  const SENT_NOTIF_KEY = "ultimate_spread_notif_sent_v1";
+  const notifyBtn = document.getElementById("notifyBtn");
+  let notificationsEnabled = false;
+  try { notificationsEnabled = localStorage.getItem(NOTIF_KEY) === "1"; } catch (_) {}
+
+  let sentNotifs = {};
+  try { sentNotifs = JSON.parse(localStorage.getItem(SENT_NOTIF_KEY) || "{}") || {}; } catch (_) {}
+
+  let scheduledTimers = new Map();
+
+  function updateNotifyButton() {
+    if (!notifyBtn) return;
+    if (!("Notification" in window)) {
+      notifyBtn.textContent = "Alerts: N/A";
+      notifyBtn.disabled = true;
+      return;
+    }
+    if (Notification.permission === "denied") {
+      notifyBtn.textContent = "Alerts: Blocked";
+      return;
+    }
+    notifyBtn.textContent = notificationsEnabled && Notification.permission === "granted"
+      ? "Alerts: On"
+      : "Alerts: Off";
+  }
+
+  async function showSystemNotification(title, body, tag) {
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    const opts = {
+      body,
+      tag,
+      renotify: false,
+      icon: "./icon-192.png",
+      badge: "./icon-192.png"
+    };
+    try {
+      if ("serviceWorker" in navigator) {
+        const reg = await navigator.serviceWorker.ready;
+        if (reg && typeof reg.showNotification === "function") {
+          await reg.showNotification(title, opts);
+          return;
+        }
+      }
+    } catch (_) {}
+    try {
+      new Notification(title, opts);
+    } catch (_) {}
+  }
+
+  async function toggleNotifications() {
+    if (!("Notification" in window)) return;
+    if (Notification.permission === "denied") {
+      alert("Notifications are blocked in your browser settings for this site.");
+      updateNotifyButton();
+      return;
+    }
+    if (!notificationsEnabled || Notification.permission !== "granted") {
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") {
+        notificationsEnabled = false;
+        try { localStorage.setItem(NOTIF_KEY, "0"); } catch (_) {}
+        updateNotifyButton();
+        return;
+      }
+      notificationsEnabled = true;
+      try { localStorage.setItem(NOTIF_KEY, "1"); } catch (_) {}
+      updateNotifyButton();
+      rescheduleTodayNotifications();
+      showSystemNotification(
+        "Planner Alerts Enabled",
+        "You will get one OS alert at the start of each event or timed task.",
+        "planner-enabled"
+      );
+    } else {
+      notificationsEnabled = false;
+      try { localStorage.setItem(NOTIF_KEY, "0"); } catch (_) {}
+      clearScheduledTimers();
+      updateNotifyButton();
+    }
+  }
+
+  if (notifyBtn) notifyBtn.addEventListener("click", toggleNotifications);
+
+  function clearScheduledTimers() {
+    scheduledTimers.forEach((timerId) => clearTimeout(timerId));
+    scheduledTimers.clear();
+  }
+
+  function rescheduleTodayNotifications() {
+    clearScheduledTimers();
+    if (!notificationsEnabled || !("Notification" in window) || Notification.permission !== "granted") return;
+
+    const now = new Date();
+    const todayStr = toISODate(now);
+    const nowMs = now.getTime();
+
+    Object.keys(sentNotifs).forEach((k) => {
+      if (!k.startsWith(todayStr + "|")) delete sentNotifs[k];
+    });
+
+    const items = [];
+
+    data.blocks.filter((b) => blockOccursOnDate(b, now)).forEach((b) => {
+      const sm = hhmmToMinutes(b.start);
+      if (sm === null) return;
+      const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Math.floor(sm / 60), sm % 60, 0, 0);
+      items.push({
+        key: `${todayStr}|event|${b.id}|${b.start}`,
+        targetMs: target.getTime(),
+        title: b.title,
+        body: `${b.start}–${b.end}`
+      });
+    });
+
+    const dayData = ensureDay(todayStr);
+    (dayData.tasks || []).forEach((t) => {
+      if (t.done || !t.time) return;
+      const tm = hhmmToMinutes(t.time);
+      if (tm === null) return;
+      const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Math.floor(tm / 60), tm % 60, 0, 0);
+      items.push({
+        key: `${todayStr}|task|${t.id}|${t.time}`,
+        targetMs: target.getTime(),
+        title: `Task: ${t.title}`,
+        body: `Due at ${t.time}`
+      });
+    });
+
+    items.forEach((item) => {
+      if (sentNotifs[item.key]) return;
+      const delay = item.targetMs - nowMs;
+      // Fire once if within the start window (up to 60s past start), or schedule for exact start time
+      if (delay >= -60000 && delay <= 86400000) {
+        const waitMs = Math.max(0, delay);
+        const timerId = setTimeout(() => {
+          scheduledTimers.delete(item.key);
+          if (sentNotifs[item.key]) return;
+          sentNotifs[item.key] = 1;
+          try { localStorage.setItem(SENT_NOTIF_KEY, JSON.stringify(sentNotifs)); } catch (_) {}
+          showSystemNotification(item.title, item.body, item.key);
+        }, waitMs);
+        scheduledTimers.set(item.key, timerId);
+      }
+    });
+
+    try { localStorage.setItem(SENT_NOTIF_KEY, JSON.stringify(sentNotifs)); } catch (_) {}
+  }
+
+  // Re-sync whenever data is saved or midnight rolls over
+  const _origSaveData = saveData;
+  saveData = function () {
+    _origSaveData();
+    rescheduleTodayNotifications();
+  };
+
+  updateNotifyButton();
+  rescheduleTodayNotifications();
+
   setInterval(() => {
+    rescheduleTodayNotifications();
     if (toISODate(currentDate) === toISODate(new Date()) || viewMode !== "day") {
       render();
     }
