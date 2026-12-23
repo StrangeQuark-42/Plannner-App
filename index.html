@@ -718,6 +718,67 @@
     padding-right: 6px;
   }
 
+  /* All-Day Event Strips */
+  .allday-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 5px 7px;
+    background: var(--paper-alt);
+    border-bottom: 1px solid var(--hairline);
+  }
+  .allday-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 7px;
+    border-radius: 5px;
+    color: #fff;
+    font-size: 10.5px;
+    font-weight: 700;
+    cursor: pointer;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .multi-allday-row {
+    display: grid;
+    border-bottom: 1px solid var(--hairline);
+    background: var(--paper-alt);
+  }
+  .multi-allday-label {
+    border-right: 1px solid var(--hairline);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 8px;
+    font-weight: 800;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+  .multi-allday-cell {
+    min-height: 26px;
+    padding: 3px;
+    border-right: 1px solid var(--hairline);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .multi-allday-cell:last-child { border-right: none; }
+  .multi-allday-chip {
+    color: #fff;
+    border-radius: 4px;
+    padding: 2px 5px;
+    font-size: 9.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+
   /* Lined Notes */
   .lined-notes {
     width: 100%; min-height: 92px; resize: vertical; border: 1px solid var(--hairline);
@@ -841,6 +902,7 @@
         <span>Schedule</span>
         <span class="muted-note">06:00–24:00</span>
       </div>
+      <div class="allday-strip hidden" id="dayAllDayStrip"></div>
       <div class="schedule-scroll" id="scheduleScroll"></div>
     </section>
 
@@ -904,6 +966,7 @@
   <!-- Shared Multi-Day Shell (3-Day Rolling & Vertical 1-Week) -->
   <div class="multi-day-shell hidden" id="multiDayShell">
     <div class="multi-day-header-row" id="multiHeaderRow"></div>
+    <div class="multi-allday-row hidden" id="multiAllDayRow"></div>
     <div class="multi-day-scroll" id="multiScroll"></div>
     <div class="multi-tasks-strip" id="multiTasksStrip"></div>
   </div>
@@ -934,7 +997,11 @@
       <label class="field-label" for="blockTitle">Title</label>
       <input type="text" id="blockTitle" placeholder="e.g. Morning Routine">
     </div>
-    <div class="time-row">
+    <label style="display:flex;align-items:center;gap:7px;font-size:12px;font-weight:700;cursor:pointer;margin-top:2px;">
+      <input type="checkbox" id="blockAllDay">
+      <span>All-day event (shown above schedule)</span>
+    </label>
+    <div class="time-row" id="timeRowWrap">
       <div>
         <label class="field-label" for="blockStart">Start</label>
         <input type="time" id="blockStart" step="1800">
@@ -1146,8 +1213,18 @@
   const blockModal = document.getElementById("blockModal");
   const modalHeading = document.getElementById("modalHeading");
   const blockTitle = document.getElementById("blockTitle");
+  const blockAllDay = document.getElementById("blockAllDay");
+  const timeRowWrap = document.getElementById("timeRowWrap");
   const blockStart = document.getElementById("blockStart");
   const blockEnd = document.getElementById("blockEnd");
+  const dayAllDayStrip = document.getElementById("dayAllDayStrip");
+  const multiAllDayRow = document.getElementById("multiAllDayRow");
+
+  function syncAllDayModalUI() {
+    if (!blockAllDay || !timeRowWrap) return;
+    timeRowWrap.classList.toggle("hidden", !!blockAllDay.checked);
+  }
+  if (blockAllDay) blockAllDay.addEventListener("change", syncAllDayModalUI);
   const repeatInterval = document.getElementById("repeatInterval");
   const repeatUnit = document.getElementById("repeatUnit");
   const daysPickerWrap = document.getElementById("daysPickerWrap");
@@ -1309,6 +1386,7 @@
     editingBlockId = null;
     modalHeading.textContent = "New Time Block";
     blockTitle.value = "";
+    if (blockAllDay) { blockAllDay.checked = false; syncAllDayModalUI(); }
     blockStart.value = minutesToHHMM(startMin);
     blockEnd.value = minutesToHHMM(endMin);
     modalColor = COLORS[0];
@@ -1686,6 +1764,40 @@
       multiHeaderRow.appendChild(hdr);
     });
 
+    // All-day strip above multi-day timeline
+    if (multiAllDayRow) {
+      const allDayByDate = dates.map(d => data.blocks.filter(b => b.allDay && blockOccursOnDate(b, d)));
+      const hasAnyAllDay = allDayByDate.some(list => list.length > 0);
+      multiAllDayRow.innerHTML = "";
+      if (!hasAnyAllDay) {
+        multiAllDayRow.classList.add("hidden");
+      } else {
+        multiAllDayRow.classList.remove("hidden");
+        multiAllDayRow.style.gridTemplateColumns = colTemplate;
+        const lbl = document.createElement("div");
+        lbl.className = "multi-allday-label";
+        lbl.textContent = "All";
+        multiAllDayRow.appendChild(lbl);
+        dates.forEach((d, idx) => {
+          const cell = document.createElement("div");
+          cell.className = "multi-allday-cell";
+          allDayByDate[idx].forEach(b => {
+            const chip = document.createElement("div");
+            chip.className = "multi-allday-chip";
+            chip.style.background = b.color || COLORS[0];
+            chip.textContent = b.title;
+            chip.title = `${b.title} (All-day)`;
+            chip.addEventListener("click", (ev) => {
+              ev.stopPropagation();
+              openBlockModal(b, null, d);
+            });
+            cell.appendChild(chip);
+          });
+          multiAllDayRow.appendChild(cell);
+        });
+      }
+    }
+
     // Body with single shared left timestamp axis
     multiScroll.innerHTML = "";
     const body = document.createElement("div");
@@ -1886,6 +1998,24 @@
     sunday.setDate(monday.getDate() + 6);
     weekRangeLabel.textContent = `${monday.toLocaleDateString(undefined, { month: "short", day: "numeric" })}–${sunday.toLocaleDateString(undefined, { day: "numeric" })}`;
 
+    if (dayAllDayStrip) {
+      const allDayBlocks = data.blocks.filter(b => b.allDay && blockOccursOnDate(b, currentDate));
+      dayAllDayStrip.innerHTML = "";
+      if (allDayBlocks.length === 0) {
+        dayAllDayStrip.classList.add("hidden");
+      } else {
+        dayAllDayStrip.classList.remove("hidden");
+        allDayBlocks.forEach(b => {
+          const chip = document.createElement("div");
+          chip.className = "allday-chip";
+          chip.style.background = b.color || COLORS[0];
+          chip.textContent = b.title;
+          chip.title = "All-day event (tap to edit)";
+          chip.addEventListener("click", () => openBlockModal(b, null, currentDate));
+          dayAllDayStrip.appendChild(chip);
+        });
+      }
+    }
     scheduleScroll.innerHTML = "";
     scheduleScroll.appendChild(buildSingleDayTimeline(currentDate));
 
@@ -2067,6 +2197,7 @@
       editingBlockId = existing.id;
       modalHeading.textContent = "Edit Time Block";
       blockTitle.value = existing.title;
+      if (blockAllDay) { blockAllDay.checked = !!existing.allDay; syncAllDayModalUI(); }
       blockStart.value = existing.start;
       blockEnd.value = existing.end;
       modalColor = existing.color || COLORS[0];
@@ -2078,6 +2209,7 @@
       editingBlockId = null;
       modalHeading.textContent = "New Time Block";
       blockTitle.value = "";
+      if (blockAllDay) { blockAllDay.checked = false; syncAllDayModalUI(); }
       const startM = typeof defaultMinutes === "number" ? defaultMinutes : 9 * 60;
       const endM = Math.min(startM + 60, END_MIN);
       blockStart.value = minutesToHHMM(startM);
@@ -2101,8 +2233,9 @@
   document.getElementById("saveBlockBtn").addEventListener("click", () => {
     const title = blockTitle.value.trim();
     if (!title) return;
-    const start = blockStart.value || "09:00";
-    const end = blockEnd.value || "10:00";
+    const allDay = !!(blockAllDay && blockAllDay.checked);
+    const start = allDay ? "00:00" : (blockStart.value || "09:00");
+    const end = allDay ? "23:59" : (blockEnd.value || "10:00");
     const unit = repeatUnit.value;
     const interval = Math.max(1, parseInt(repeatInterval.value, 10) || 1);
     const days = Array.from(modalDays).sort();
@@ -2112,7 +2245,7 @@
       const b = data.blocks.find(x => x.id === editingBlockId);
       if (b) Object.assign(b, { title, start, end, color: modalColor, repeatUnit: unit, repeatInterval: interval, days });
     } else {
-      data.blocks.push({ id: uid(), title, start, end, color: modalColor, repeatUnit: unit, repeatInterval: interval, anchorDate, days });
+      data.blocks.push({ id: uid(), title, allDay, start, end, color: modalColor, repeatUnit: unit, repeatInterval: interval, anchorDate, days });
     }
     saveData(); closeModal(); render();
   });
