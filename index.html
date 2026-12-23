@@ -299,8 +299,11 @@
     font-variant-numeric: tabular-nums;
     color: var(--muted);
     text-align: right;
-    transform: translateY(-6px);
+    transform: translateY(-50%);
     line-height: 1;
+  }
+  .axis-hour-label.is-first {
+    transform: translateY(0);
   }
 
   .multi-day-col {
@@ -797,7 +800,7 @@
     .diary-header { padding: 10px 16px; }
     .date-title { font-size: 15px; min-width: 175px; }
     .page-banner { font-size: 11px; padding: 8px 14px; }
-    .schedule-scroll { padding: 6px 12px 14px; }
+    .schedule-scroll { padding: 10px 6px 12px 14px; }
     .timeline-axis { width: 46px; }
     .axis-hour-label { font-size: 10.5px; }
     .event-block { font-size: 10.5px; padding: 3px 6px; }
@@ -887,6 +890,7 @@
       <button class="btn" id="view3DayBtn">3-Day</button>
       <button class="btn" id="viewWeekBtn">1-Wk</button>
     </div>
+    <button class="btn" id="hoursBtn" title="Customize visible hours">Hours</button>
     <button class="btn" id="notifyBtn" title="Event & task reminders">Alerts: Off</button>
     <button class="btn" id="todayBtn">Today</button>
     <button class="btn btn-primary" id="addBlockBtn">+ Block</button>
@@ -900,7 +904,7 @@
       <section class="diary-page page-left">
       <div class="page-banner">
         <span>Schedule</span>
-        <span class="muted-note">06:00–24:00</span>
+        <span class="muted-note" id="scheduleRangeLabel">06:00–24:00</span>
       </div>
       <div class="allday-strip hidden" id="dayAllDayStrip"></div>
       <div class="schedule-scroll" id="scheduleScroll"></div>
@@ -990,6 +994,30 @@
 </div>
 
 <!-- Block Modal -->
+<!-- Hours Modal -->
+<div class="modal-backdrop" id="hoursModal">
+  <div class="modal" style="max-width:340px;">
+    <h3>Visible Schedule Hours</h3>
+    <div class="time-row">
+      <div>
+        <label class="field-label" for="startHourSelect">Start hour</label>
+        <select id="startHourSelect"></select>
+      </div>
+      <div>
+        <label class="field-label" for="endHourSelect">End hour</label>
+        <select id="endHourSelect"></select>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" id="resetHoursBtn">Reset (06–24)</button>
+      <div class="modal-actions-right">
+        <button class="btn" id="cancelHoursBtn">Cancel</button>
+        <button class="btn btn-primary" id="saveHoursBtn">Apply</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="modal-backdrop" id="blockModal">
   <div class="modal">
     <h3 id="modalHeading">New Time Block</h3>
@@ -1051,8 +1079,18 @@
   const COLORS = ["#7E9E8B", "#D4A373", "#8DA9C4", "#C98E8E", "#A89BB9", "#B5BFA1"];
   const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-  const START_MIN = 6 * 60;
-  const END_MIN = 24 * 60;
+  const HOURS_KEY = "ultimate_spread_hours_v1";
+  let START_MIN = 6 * 60;
+  let END_MIN = 24 * 60;
+  try {
+    const savedHours = JSON.parse(localStorage.getItem(HOURS_KEY) || "null");
+    if (savedHours && typeof savedHours.startHour === "number" && typeof savedHours.endHour === "number") {
+      const sh = Math.max(0, Math.min(22, Math.floor(savedHours.startHour)));
+      const eh = Math.max(sh + 1, Math.min(24, Math.floor(savedHours.endHour)));
+      START_MIN = sh * 60;
+      END_MIN = eh * 60;
+    }
+  } catch (_) {}
   const SLOT_MIN = 30;
   const DAY_SLOT_PX = 16;
   const MULTI_SLOT_PX = 13;
@@ -1655,7 +1693,7 @@
 
     for (let m = START_MIN; m < END_MIN; m += 60) {
       const lbl = document.createElement("div");
-      lbl.className = "axis-hour-label";
+      lbl.className = "axis-hour-label" + (m === START_MIN ? " is-first" : "");
       lbl.style.top = `${(m - START_MIN) * pxPerMin}px`;
       lbl.textContent = minutesToHHMM(m);
       axis.appendChild(lbl);
@@ -1675,7 +1713,7 @@
       grid.appendChild(hit);
     }
 
-    data.blocks.filter(b => blockOccursOnDate(b, dateObj)).forEach(b => {
+    data.blocks.filter(b => !b.allDay && blockOccursOnDate(b, dateObj)).forEach(b => {
       let sm = hhmmToMinutes(b.start);
       let em = hhmmToMinutes(b.end);
       if (sm === null) sm = 9 * 60;
@@ -1837,7 +1875,7 @@
         col.appendChild(hit);
       }
 
-      data.blocks.filter(b => blockOccursOnDate(b, d)).forEach(b => {
+      data.blocks.filter(b => !b.allDay && blockOccursOnDate(b, d)).forEach(b => {
         let sm = hhmmToMinutes(b.start);
         let em = hhmmToMinutes(b.end);
         if (sm === null) sm = 9 * 60;
@@ -1970,6 +2008,76 @@
       });
     }
   }
+
+  /* Custom Visible Hours */
+  const hoursBtn = document.getElementById("hoursBtn");
+  const hoursModal = document.getElementById("hoursModal");
+  const startHourSelect = document.getElementById("startHourSelect");
+  const endHourSelect = document.getElementById("endHourSelect");
+  const resetHoursBtn = document.getElementById("resetHoursBtn");
+  const cancelHoursBtn = document.getElementById("cancelHoursBtn");
+  const saveHoursBtn = document.getElementById("saveHoursBtn");
+  const scheduleRangeLabel = document.getElementById("scheduleRangeLabel");
+
+  function syncScheduleRangeLabel() {
+    if (scheduleRangeLabel) {
+      scheduleRangeLabel.textContent = `${pad2(Math.floor(START_MIN / 60))}:00–${pad2(Math.floor(END_MIN / 60))}:00`;
+    }
+  }
+
+  function populateHourSelects() {
+    if (!startHourSelect || !endHourSelect) return;
+    startHourSelect.innerHTML = "";
+    endHourSelect.innerHTML = "";
+    for (let h = 0; h <= 23; h++) {
+      const opt = document.createElement("option");
+      opt.value = String(h);
+      opt.textContent = `${pad2(h)}:00`;
+      startHourSelect.appendChild(opt);
+    }
+    for (let h = 1; h <= 24; h++) {
+      const opt = document.createElement("option");
+      opt.value = String(h);
+      opt.textContent = `${pad2(h)}:00`;
+      endHourSelect.appendChild(opt);
+    }
+    startHourSelect.value = String(Math.floor(START_MIN / 60));
+    endHourSelect.value = String(Math.floor(END_MIN / 60));
+  }
+
+  if (hoursBtn && hoursModal) {
+    hoursBtn.addEventListener("click", () => {
+      populateHourSelects();
+      hoursModal.classList.add("open");
+    });
+  }
+  if (cancelHoursBtn && hoursModal) {
+    cancelHoursBtn.addEventListener("click", () => hoursModal.classList.remove("open"));
+  }
+  if (resetHoursBtn) {
+    resetHoursBtn.addEventListener("click", () => {
+      START_MIN = 6 * 60;
+      END_MIN = 24 * 60;
+      try { localStorage.setItem(HOURS_KEY, JSON.stringify({ startHour: 6, endHour: 24 })); } catch (_) {}
+      syncScheduleRangeLabel();
+      hoursModal.classList.remove("open");
+      render();
+    });
+  }
+  if (saveHoursBtn) {
+    saveHoursBtn.addEventListener("click", () => {
+      const sh = Math.max(0, Math.min(23, parseInt(startHourSelect.value, 10) || 6));
+      let eh = Math.max(1, Math.min(24, parseInt(endHourSelect.value, 10) || 24));
+      if (eh <= sh) eh = Math.min(24, sh + 1);
+      START_MIN = sh * 60;
+      END_MIN = eh * 60;
+      try { localStorage.setItem(HOURS_KEY, JSON.stringify({ startHour: sh, endHour: eh })); } catch (_) {}
+      syncScheduleRangeLabel();
+      hoursModal.classList.remove("open");
+      render();
+    });
+  }
+  syncScheduleRangeLabel();
 
   function render() {
     if (viewMode === "3day") {

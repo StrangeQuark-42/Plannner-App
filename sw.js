@@ -1,4 +1,4 @@
-const CACHE_NAME = "ultimate-spread-v18";
+const CACHE_NAME = "ultimate-spread-v19";
 const ASSETS = [
   "./",
   "./index.html",
