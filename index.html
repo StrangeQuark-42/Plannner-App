@@ -162,8 +162,9 @@
     flex: 1;
     display: grid;
     grid-template-columns: 1fr 1fr;
-    align-items: start;
+    align-items: stretch;
     position: relative;
+    min-height: 0;
   }
 
   .spread::after {
@@ -833,8 +834,9 @@
 
 <div class="spread-wrap">
   <!-- 1-Day Side-by-Side Spread -->
-  <div class="spread" id="daySpread">
-    <section class="diary-page page-left">
+  <div id="daySpread">
+    <div class="spread">
+      <section class="diary-page page-left">
       <div class="page-banner">
         <span>Schedule</span>
         <span class="muted-note">06:00–24:00</span>
@@ -844,7 +846,7 @@
 
     <section class="diary-page page-right">
       <div class="page-banner">
-        <span>Tasks &amp; Habits</span>
+        <span>Tasks &amp; Notes</span>
         <span class="muted-note" id="weekRangeLabel"></span>
       </div>
       <div class="page-right-body">
@@ -881,6 +883,7 @@
         </div>
       </div>
     </section>
+    </div>
     <div class="habits-under-schedule">
       <div class="box">
         <div class="box-head">
